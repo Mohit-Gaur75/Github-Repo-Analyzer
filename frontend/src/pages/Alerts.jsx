@@ -5,7 +5,8 @@ import {
   updateAlertSubscription,
   deleteAlertSubscription,
   testWebhookAlert,
-  getAlertHistory
+  getAlertHistory,
+  evaluateWebhookAlerts
 } from "../api/apiService";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ErrorMessage from "../components/ErrorMessage";
@@ -41,6 +42,8 @@ export default function Alerts() {
   const [testRepo, setTestRepo] = useState("facebook/react");
   const [testing, setTesting] = useState(false);
   const [testFeedback, setTestFeedback] = useState(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evalResult, setEvalResult] = useState(null);
 
   const loadData = useCallback(() => {
     setLoading(true);
@@ -164,6 +167,27 @@ export default function Alerts() {
     );
   };
 
+  const handleEvaluateAlerts = async () => {
+    setEvaluating(true);
+    setEvalResult(null);
+    try {
+      const res = await evaluateWebhookAlerts();
+      setEvalResult({
+        success: true,
+        message: res.message,
+        summary: res.data
+      });
+      loadData();
+    } catch (err) {
+      setEvalResult({
+        success: false,
+        message: err.message
+      });
+    } finally {
+      setEvaluating(false);
+    }
+  };
+
   if (loading) return <LoadingSpinner message="Loading webhook subscriptions & alert history..." />;
   if (error) return <ErrorMessage message={error} />;
 
@@ -188,6 +212,15 @@ export default function Alerts() {
           </button>
           <button
             className="btn btn-secondary"
+            onClick={handleEvaluateAlerts}
+            disabled={evaluating || subscriptions.length === 0}
+            style={{ fontSize: "13px" }}
+            title="Check live GitHub releases, CI failures, and CVEs for subscribed & watchlisted repos"
+          >
+            {evaluating ? "⏳ Checking Repos..." : "🔍 Run Live Alert Check"}
+          </button>
+          <button
+            className="btn btn-secondary"
             onClick={loadData}
             style={{ fontSize: "13px" }}
           >
@@ -195,6 +228,29 @@ export default function Alerts() {
           </button>
         </div>
       </div>
+
+      {evalResult && (
+        <div
+          className="card"
+          style={{
+            marginBottom: "20px",
+            padding: "12px 16px",
+            border: `1px solid ${evalResult.success ? "#059669" : "#dc2626"}`,
+            backgroundColor: evalResult.success ? "rgba(5, 150, 105, 0.08)" : "rgba(220, 38, 38, 0.08)"
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <strong style={{ color: evalResult.success ? "#059669" : "#dc2626", fontSize: "13px" }}>
+              {evalResult.success ? "✅" : "❌"} {evalResult.message}
+            </strong>
+            {evalResult.summary && (
+              <span style={{ fontSize: "12px", color: "var(--text-secondary, #586069)" }}>
+                Dispatched: <strong>{evalResult.summary.alertsDispatched}</strong> | Failed: <strong>{evalResult.summary.alertsFailed}</strong>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* KPI Stats */}
       <div className="grid-4" style={{ marginBottom: "24px" }}>

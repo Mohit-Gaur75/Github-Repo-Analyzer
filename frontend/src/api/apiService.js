@@ -144,3 +144,18 @@ export const testWebhookAlert = (data) =>
 
 export const getAlertHistory = () =>
   API.get("/webhooks/history");
+
+export const evaluateWebhookAlerts = (repo = null) =>
+  API.post("/webhooks/evaluate", repo ? { repo } : {});
+
+export const getWatchlist = () =>
+  API.get("/watchlist");
+
+export const addWatchlistItem = (payload) =>
+  API.post("/watchlist", payload);
+
+export const removeWatchlistItem = (owner, repo) =>
+  API.delete(`/watchlist/${owner}/${repo}`);
+
+export const clearWatchlistItems = () =>
+  API.delete("/watchlist");

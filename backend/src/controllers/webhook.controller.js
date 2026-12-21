@@ -5,7 +5,8 @@ const {
   deleteSubscription,
   testWebhook,
   getDeliveryHistory,
-  getEventCatalog
+  getEventCatalog,
+  evaluateSubscriptions
 } = require("../services/webhook.service");
 const { asyncHandler } = require("../middlewares/error.middleware");
 
@@ -63,5 +64,15 @@ exports.getHistory = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     data: history
+  });
+});
+
+exports.evaluateAlerts = asyncHandler(async (req, res) => {
+  const { repo } = req.body || {};
+  const summary = await evaluateSubscriptions({ targetRepo: repo || null });
+  res.json({
+    success: true,
+    data: summary,
+    message: `Evaluated ${summary.reposEvaluated} repository(s) across ${summary.subscriptionsChecked} active subscription(s).`
   });
 });

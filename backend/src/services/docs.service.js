@@ -1,23 +1,55 @@
+const crypto = require("crypto");
+const mongoose = require("mongoose");
+const ApiKey = require("../models/ApiKey");
+
 const activeDemoKeys = new Map();
 
-const generateDemoApiKey = () => {
-  const rand = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
+const generateDemoApiKey = async () => {
+  const rand = crypto.randomBytes(12).toString("hex");
   const key = `gra_demo_${rand}`;
   const now = Date.now();
-  const expiresAt = now + 24 * 60 * 60 * 1000; // 24 hours
-  activeDemoKeys.set(key, { createdAt: now, expiresAt });
-  return { key, expiresAt };
+  const expiresAt = new Date(now + 24 * 60 * 60 * 1000); // 24 hours
+  activeDemoKeys.set(key, { createdAt: now, expiresAt: expiresAt.getTime() });
+
+  if (mongoose.connection.readyState === 1) {
+    try {
+      await ApiKey.create({ key, tier: "Sandbox Developer", expiresAt });
+    } catch (err) {
+      console.warn("Failed to persist API key to MongoDB:", err.message);
+    }
+  }
+
+  return { key, expiresAt: expiresAt.getTime() };
 };
 
-const isValidDemoKey = (key) => {
+const isValidDemoKey = async (key) => {
   if (!key || typeof key !== "string" || !key.startsWith("gra_demo_")) return false;
+
   const entry = activeDemoKeys.get(key);
-  if (!entry) return false;
-  if (Date.now() > entry.expiresAt) {
-    activeDemoKeys.delete(key);
-    return false;
+  if (entry) {
+    if (Date.now() > entry.expiresAt) {
+      activeDemoKeys.delete(key);
+      return false;
+    }
+    return true;
   }
-  return true;
+
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const doc = await ApiKey.findOne({ key, expiresAt: { $gt: new Date() } }).lean();
+      if (doc) {
+        activeDemoKeys.set(key, {
+          createdAt: new Date(doc.createdAt).getTime(),
+          expiresAt: new Date(doc.expiresAt).getTime()
+        });
+        return true;
+      }
+    } catch (err) {
+      console.warn("Failed to verify API key in MongoDB:", err.message);
+    }
+  }
+
+  return false;
 };
 
 const openApiSpec = {

@@ -1,5 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { WatchlistContext } from "./watchlistContext";
+import {
+  getWatchlist,
+  addWatchlistItem,
+  removeWatchlistItem,
+  clearWatchlistItems
+} from "../api/apiService";
 
 const STORAGE_KEY = "app_watchlist";
 
@@ -12,6 +18,48 @@ export function WatchlistProvider({ children }) {
       return [];
     }
   });
+
+  // Hydrate and merge with backend MongoDB watchlist on mount
+  useEffect(() => {
+    let mounted = true;
+    getWatchlist()
+      .then((res) => {
+        if (!mounted || !Array.isArray(res?.data)) return;
+        const remoteItems = res.data;
+
+        setWatchlist((prev) => {
+          const merged = new Map();
+          remoteItems.forEach((item) => {
+            if (item?.fullName) merged.set(item.fullName.toLowerCase(), item);
+          });
+          // Preserve any local-only items and push them to backend
+          prev.forEach((item) => {
+            if (item?.fullName && !merged.has(item.fullName.toLowerCase())) {
+              merged.set(item.fullName.toLowerCase(), item);
+              addWatchlistItem({
+                owner: item.owner,
+                repo: item.repo,
+                note: item.note || "",
+                metadata: {
+                  stars: item.stars || 0,
+                  forks: item.forks || 0,
+                  language: item.language || null,
+                  description: item.description || ""
+                }
+              }).catch(() => {});
+            }
+          });
+          return Array.from(merged.values());
+        });
+      })
+      .catch(() => {
+        // Fallback silently to localStorage if backend is unreachable
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -33,35 +81,53 @@ export function WatchlistProvider({ children }) {
 
   const addToWatchlist = useCallback((repo, note = "") => {
     if (!repo || !repo.fullName) return;
+    const [ownerPart, namePart] = repo.fullName.split("/");
+    const entry = {
+      owner: repo.owner?.login || repo.owner || ownerPart,
+      repo: repo.name || repo.repo || namePart,
+      fullName: repo.fullName,
+      description: repo.description || "",
+      stars: Number(repo.stars || repo.stargazers_count || 0),
+      forks: Number(repo.forks || repo.forks_count || 0),
+      language: repo.language || "Unknown",
+      note: note.trim(),
+      addedAt: new Date().toISOString()
+    };
+
     setWatchlist((prev) => {
       const exists = prev.some(
         (item) => item.fullName.toLowerCase() === repo.fullName.toLowerCase()
       );
       if (exists) return prev;
-
-      const [owner, name] = repo.fullName.split("/");
-      const entry = {
-        owner: repo.owner?.login || repo.owner || owner,
-        repo: repo.name || repo.repo || name,
-        fullName: repo.fullName,
-        description: repo.description || "",
-        stars: Number(repo.stars || repo.stargazers_count || 0),
-        forks: Number(repo.forks || repo.forks_count || 0),
-        language: repo.language || "Unknown",
-        note: note.trim(),
-        addedAt: new Date().toISOString()
-      };
       return [entry, ...prev];
     });
+
+    addWatchlistItem({
+      owner: entry.owner,
+      repo: entry.repo,
+      note: entry.note,
+      metadata: {
+        stars: entry.stars,
+        forks: entry.forks,
+        language: entry.language,
+        description: entry.description
+      }
+    }).catch(() => {});
   }, []);
 
   const removeFromWatchlist = useCallback((fullName) => {
     if (!fullName) return;
+    const [owner, repo] = fullName.split("/");
+
     setWatchlist((prev) =>
       prev.filter(
         (item) => item.fullName.toLowerCase() !== fullName.toLowerCase()
       )
     );
+
+    if (owner && repo) {
+      removeWatchlistItem(owner, repo).catch(() => {});
+    }
   }, []);
 
   const toggleWatchlist = useCallback(
@@ -78,17 +144,35 @@ export function WatchlistProvider({ children }) {
 
   const updateNote = useCallback((fullName, newNote) => {
     if (!fullName) return;
+    let targetItem = null;
     setWatchlist((prev) =>
-      prev.map((item) =>
-        item.fullName.toLowerCase() === fullName.toLowerCase()
-          ? { ...item, note: newNote }
-          : item
-      )
+      prev.map((item) => {
+        if (item.fullName.toLowerCase() === fullName.toLowerCase()) {
+          targetItem = { ...item, note: newNote };
+          return targetItem;
+        }
+        return item;
+      })
     );
+
+    if (targetItem) {
+      addWatchlistItem({
+        owner: targetItem.owner,
+        repo: targetItem.repo,
+        note: newNote,
+        metadata: {
+          stars: targetItem.stars,
+          forks: targetItem.forks,
+          language: targetItem.language,
+          description: targetItem.description
+        }
+      }).catch(() => {});
+    }
   }, []);
 
   const clearWatchlist = useCallback(() => {
     setWatchlist([]);
+    clearWatchlistItems().catch(() => {});
   }, []);
 
   const exportWatchlist = useCallback(() => {
@@ -109,20 +193,40 @@ export function WatchlistProvider({ children }) {
   const importWatchlist = useCallback((importedItems) => {
     if (!Array.isArray(importedItems)) return 0;
     let addedCount = 0;
+    const toSync = [];
+
     setWatchlist((prev) => {
       const map = new Map();
       prev.forEach((item) => map.set(item.fullName.toLowerCase(), item));
       importedItems.forEach((item) => {
         if (item && item.fullName && !map.has(item.fullName.toLowerCase())) {
-          map.set(item.fullName.toLowerCase(), {
+          const entry = {
             ...item,
             addedAt: item.addedAt || new Date().toISOString()
-          });
+          };
+          map.set(item.fullName.toLowerCase(), entry);
+          toSync.push(entry);
           addedCount++;
         }
       });
       return Array.from(map.values());
     });
+
+    toSync.forEach((entry) => {
+      const [ownerPart, namePart] = entry.fullName.split("/");
+      addWatchlistItem({
+        owner: entry.owner || ownerPart,
+        repo: entry.repo || namePart,
+        note: entry.note || "",
+        metadata: {
+          stars: entry.stars || 0,
+          forks: entry.forks || 0,
+          language: entry.language || null,
+          description: entry.description || ""
+        }
+      }).catch(() => {});
+    });
+
     return addedCount;
   }, []);
 

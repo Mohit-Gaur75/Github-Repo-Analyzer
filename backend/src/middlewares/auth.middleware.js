@@ -24,12 +24,12 @@ const validateRequest = (req, res, next) => {
   next();
 };
 
-const validateApiKey = (req, res, next) => {
+const validateApiKey = async (req, res, next) => {
   const apiKey = req.headers["x-api-key"];
 
   const isValid =
     (apiKey && process.env.API_KEY && apiKey === process.env.API_KEY) ||
-    isValidDemoKey(apiKey);
+    (await isValidDemoKey(apiKey));
 
   if (!isValid) {
     return res.status(401).json({

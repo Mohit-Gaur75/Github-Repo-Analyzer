@@ -1,5 +1,7 @@
 const { openApiSpec, getSwaggerHtml, generateDemoApiKey } = require("../services/docs.service");
 
+const { asyncHandler } = require("../middlewares/error.middleware");
+
 exports.getSpec = (req, res) => {
   res.json(openApiSpec);
 };
@@ -9,8 +11,8 @@ exports.getUi = (req, res) => {
   res.send(getSwaggerHtml());
 };
 
-exports.generateKey = (req, res) => {
-  const { key, expiresAt } = generateDemoApiKey();
+exports.generateKey = asyncHandler(async (req, res) => {
+  const { key, expiresAt } = await generateDemoApiKey();
   res.json({
     success: true,
     apiKey: key,
@@ -19,4 +21,4 @@ exports.generateKey = (req, res) => {
     expiresAt: new Date(expiresAt).toISOString(),
     message: "Sandbox API key generated successfully. Include 'X-API-Key: " + key + "' in request headers."
   });
-};
+});
