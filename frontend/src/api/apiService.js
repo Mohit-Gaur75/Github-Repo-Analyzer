@@ -36,6 +36,12 @@ export const getRecentRepos = () =>
 export const getFullAnalysis = (owner, repo) =>
   API.get(`/repo/analysis/${owner}/${repo}`);
 
+export const getRepoHistory = (owner, repo, limit = 30) =>
+  API.get(`/repo/${owner}/${repo}/history`, { params: { limit } });
+
+export const captureRepoSnapshot = (owner, repo) =>
+  API.post(`/repo/${owner}/${repo}/snapshot`);
+
 export const getLanguages = (owner, repo) =>
   API.get(`/languages/${owner}/${repo}`);
 

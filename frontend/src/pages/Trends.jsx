@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getRepoTrend } from "../api/apiService";
+import { getRepoTrend, getRepoHistory, captureRepoSnapshot } from "../api/apiService";
 import { formatNumber } from "../utils/helpers";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ErrorMessage from "../components/ErrorMessage";
@@ -9,17 +9,39 @@ import RepoNav from "../components/RepoNav";
 function Trends() {
   const { owner, repo } = useParams();
   const [data, setData] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [capturing, setCapturing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     setLoading(true);
     setError("");
-    getRepoTrend(owner, repo)
-      .then((res) => setData(res.data))
+    Promise.all([
+      getRepoTrend(owner, repo),
+      getRepoHistory(owner, repo).catch(() => null)
+    ])
+      .then(([trendRes, histRes]) => {
+        setData(trendRes.data);
+        if (histRes?.data) setHistory(histRes.data);
+      })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [owner, repo]);
+
+  const handleCaptureSnapshot = async () => {
+    setCapturing(true);
+    try {
+      const res = await captureRepoSnapshot(owner, repo);
+      if (res?.data?.history) {
+        setHistory(res.data.history);
+      }
+    } catch {
+      // ignore transient capture errors
+    } finally {
+      setCapturing(false);
+    }
+  };
 
   if (loading) return <LoadingSpinner message="Calculating repository growth velocity & trajectory..." />;
   if (error) return <ErrorMessage message={error} onRetry={() => window.location.reload()} />;
@@ -380,6 +402,138 @@ function Trends() {
             Ratio: {data.stars > 0 ? (data.forks / data.stars).toFixed(2) : "0"} forks/star
           </div>
         </div>
+      </div>
+
+      {/* Historical Snapshots & Health Regression Tracking */}
+      <div className="card" style={{ marginTop: "24px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+          <div>
+            <h3 className="card-title" style={{ margin: 0 }}>
+              🕰️ Historical Snapshots &amp; Health Regression Tracking
+            </h3>
+            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-secondary, #586069)" }}>
+              Daily snapshots recorded in MongoDB to track health score, stars, and open issue regressions over time
+            </p>
+          </div>
+          <button
+            className="btn btn-primary"
+            onClick={handleCaptureSnapshot}
+            disabled={capturing}
+            style={{ fontSize: "13px" }}
+          >
+            {capturing ? "📸 Capturing..." : "📸 Capture Snapshot Now"}
+          </button>
+        </div>
+
+        {history?.regressions?.length > 0 && (
+          <div style={{ marginBottom: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
+            {history.regressions.map((reg, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: "6px",
+                  backgroundColor: "rgba(217, 119, 6, 0.1)",
+                  border: "1px solid rgba(217, 119, 6, 0.4)",
+                  color: "#d97706",
+                  fontSize: "13px",
+                  fontWeight: "600"
+                }}
+              >
+                ⚠️ Regression Detected: {reg.message}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {history && history.count > 0 ? (
+          <>
+            {/* Delta summary pills */}
+            <div className="grid-4" style={{ marginBottom: "20px" }}>
+              <div style={{ padding: "12px", borderRadius: "6px", backgroundColor: "var(--bg-secondary, #f6f8fa)", border: "1px solid var(--border-color, #e1e4e8)" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary, #586069)" }}>📸 Recorded Snapshots</div>
+                <div style={{ fontSize: "20px", fontWeight: "700", marginTop: "4px" }}>{history.count}</div>
+              </div>
+              <div style={{ padding: "12px", borderRadius: "6px", backgroundColor: "var(--bg-secondary, #f6f8fa)", border: "1px solid var(--border-color, #e1e4e8)" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary, #586069)" }}>💚 Health Score Δ</div>
+                <div
+                  style={{
+                    fontSize: "20px",
+                    fontWeight: "700",
+                    marginTop: "4px",
+                    color: (history.deltas?.sinceEarliest?.healthScore || 0) < 0 ? "#dc2626" : "#059669"
+                  }}
+                >
+                  {(history.deltas?.sinceEarliest?.healthScore || 0) >= 0 ? "+" : ""}
+                  {history.deltas?.sinceEarliest?.healthScore || 0} pts
+                </div>
+              </div>
+              <div style={{ padding: "12px", borderRadius: "6px", backgroundColor: "var(--bg-secondary, #f6f8fa)", border: "1px solid var(--border-color, #e1e4e8)" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary, #586069)" }}>⭐ Stars Δ (Tracked)</div>
+                <div style={{ fontSize: "20px", fontWeight: "700", marginTop: "4px", color: "#0969da" }}>
+                  {(history.deltas?.sinceEarliest?.stars || 0) >= 0 ? "+" : ""}
+                  {formatNumber(history.deltas?.sinceEarliest?.stars || 0)}
+                </div>
+              </div>
+              <div style={{ padding: "12px", borderRadius: "6px", backgroundColor: "var(--bg-secondary, #f6f8fa)", border: "1px solid var(--border-color, #e1e4e8)" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary, #586069)" }}>🐛 Open Issues Δ</div>
+                <div
+                  style={{
+                    fontSize: "20px",
+                    fontWeight: "700",
+                    marginTop: "4px",
+                    color: (history.deltas?.sinceEarliest?.openIssues || 0) > 0 ? "#d97706" : "#059669"
+                  }}
+                >
+                  {(history.deltas?.sinceEarliest?.openIssues || 0) >= 0 ? "+" : ""}
+                  {history.deltas?.sinceEarliest?.openIssues || 0}
+                </div>
+              </div>
+            </div>
+
+            {/* Snapshots Table */}
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date (UTC)</th>
+                    <th>Health Score</th>
+                    <th>Stars</th>
+                    <th>Forks</th>
+                    <th>Open Issues</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...history.snapshots].reverse().slice(0, 10).map((snap) => (
+                    <tr key={snap.snapshotDate}>
+                      <td style={{ fontFamily: "monospace", fontSize: "13px" }}>{snap.snapshotDate}</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            snap.healthScore >= 75
+                              ? "badge-success"
+                              : snap.healthScore >= 50
+                              ? "badge-warning"
+                              : "badge-danger"
+                          }`}
+                        >
+                          {snap.healthScore}/100
+                        </span>
+                      </td>
+                      <td>{formatNumber(snap.stars)}</td>
+                      <td>{formatNumber(snap.forks)}</td>
+                      <td>{formatNumber(snap.openIssues)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <div style={{ textAlign: "center", padding: "24px", color: "var(--text-secondary, #586069)", fontSize: "13px" }}>
+            No historical snapshots recorded yet for {owner}/{repo}. Click <strong>Capture Snapshot Now</strong> to save today&apos;s baseline!
+          </div>
+        )}
       </div>
     </div>
   );
