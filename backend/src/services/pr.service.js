@@ -12,6 +12,139 @@ const computeMedian = (values) => {
     : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
+const analyzeReviewsAndTeam = async (owner, repo, open, closed) => {
+  const allPRs = [...open, ...closed];
+  const authorMap = new Map();
+
+  allPRs.forEach((pr) => {
+    const login = pr.user?.login;
+    if (!login) return;
+    if (!authorMap.has(login)) {
+      authorMap.set(login, {
+        login,
+        avatarUrl: pr.user?.avatar_url || null,
+        opened: 0,
+        merged: 0,
+        open: 0
+      });
+    }
+    const entry = authorMap.get(login);
+    entry.opened++;
+    if (pr.merged_at) entry.merged++;
+    else if (pr.state === "open") entry.open++;
+  });
+
+  const topAuthors = Array.from(authorMap.values())
+    .map((a) => ({
+      ...a,
+      mergeRate: a.opened > 0 ? parseFloat(((a.merged / a.opened) * 100).toFixed(1)) : 0
+    }))
+    .sort((a, b) => b.opened - a.opened)
+    .slice(0, 10);
+
+  // Sample up to 12 recent non-draft PRs for review latency & reviewer leaderboard
+  const samplePool = [
+    ...closed.filter((pr) => pr.merged_at).slice(0, 8),
+    ...open.filter((pr) => !pr.draft).slice(0, 4)
+  ].slice(0, 12);
+
+  const reviewResponses = await Promise.all(
+    samplePool.map((pr) =>
+      githubRequestSafe(`/repos/${owner}/${repo}/pulls/${pr.number}/reviews`).then(
+        (reviews) => ({ pr, reviews: Array.isArray(reviews) ? reviews : [] })
+      )
+    )
+  );
+
+  const firstReviewHoursList = [];
+  const reviewerMap = new Map();
+
+  reviewResponses.forEach(({ pr, reviews }) => {
+    const prAuthor = pr.user?.login;
+    const prCreatedMs = new Date(pr.created_at).getTime();
+
+    const validReviews = reviews.filter(
+      (r) => r.user?.login && r.user.login !== prAuthor && r.submitted_at
+    );
+
+    if (validReviews.length > 0) {
+      const sortedReviews = [...validReviews].sort(
+        (a, b) => new Date(a.submitted_at) - new Date(b.submitted_at)
+      );
+      const firstMs = new Date(sortedReviews[0].submitted_at).getTime();
+      if (firstMs >= prCreatedMs) {
+        firstReviewHoursList.push((firstMs - prCreatedMs) / MS_PER_HOUR);
+      }
+    }
+
+    // Track per-reviewer stats (deduplicate multiple comments per PR for response time, count all reviews)
+    const seenPrForReviewer = new Set();
+    validReviews.forEach((rev) => {
+      const login = rev.user.login;
+      if (!reviewerMap.has(login)) {
+        reviewerMap.set(login, {
+          login,
+          avatarUrl: rev.user.avatar_url || null,
+          totalReviews: 0,
+          approvals: 0,
+          changesRequested: 0,
+          comments: 0,
+          responseHoursSum: 0,
+          prsReviewed: 0
+        });
+      }
+      const rEntry = reviewerMap.get(login);
+      rEntry.totalReviews++;
+      if (rev.state === "APPROVED") rEntry.approvals++;
+      else if (rev.state === "CHANGES_REQUESTED") rEntry.changesRequested++;
+      else rEntry.comments++;
+
+      if (!seenPrForReviewer.has(login)) {
+        seenPrForReviewer.add(login);
+        rEntry.prsReviewed++;
+        const revMs = new Date(rev.submitted_at).getTime();
+        if (revMs >= prCreatedMs) {
+          rEntry.responseHoursSum += (revMs - prCreatedMs) / MS_PER_HOUR;
+        }
+      }
+    });
+  });
+
+  const avgFirstReviewHours =
+    firstReviewHoursList.length > 0
+      ? firstReviewHoursList.reduce((s, h) => s + h, 0) / firstReviewHoursList.length
+      : 0;
+  const medianFirstReviewHours = computeMedian(firstReviewHoursList);
+
+  const reviewerLeaderboard = Array.from(reviewerMap.values())
+    .map((r) => ({
+      login: r.login,
+      avatarUrl: r.avatarUrl,
+      totalReviews: r.totalReviews,
+      prsReviewed: r.prsReviewed,
+      approvals: r.approvals,
+      changesRequested: r.changesRequested,
+      comments: r.comments,
+      avgResponseHours:
+        r.prsReviewed > 0 ? parseFloat((r.responseHoursSum / r.prsReviewed).toFixed(1)) : 0
+    }))
+    .sort((a, b) => b.totalReviews - a.totalReviews)
+    .slice(0, 10);
+
+  return {
+    reviewLatency: {
+      sampledPRs: samplePool.length,
+      reviewedPRs: firstReviewHoursList.length,
+      avgFirstReviewHours: parseFloat(avgFirstReviewHours.toFixed(1)),
+      medianFirstReviewHours: parseFloat(medianFirstReviewHours.toFixed(1))
+    },
+    team: {
+      reviewerLeaderboard,
+      topAuthors
+    }
+  };
+};
+
 exports.getPullRequests = async (owner, repo) => {
   try {
     const [openPRs, closedPRs] = await Promise.all([
@@ -92,6 +225,13 @@ exports.getPullRequests = async (owner, repo) => {
       (pr) => !pr.draft && (!pr.requested_reviewers || pr.requested_reviewers.length === 0)
     ).length;
 
+    const { reviewLatency, team } = await analyzeReviewsAndTeam(
+      owner,
+      repo,
+      open,
+      closed
+    );
+
     return {
       openPRs: open.slice(0, 30).map((pr) => ({
         id: pr.number,
@@ -137,6 +277,8 @@ exports.getPullRequests = async (owner, repo) => {
         slowestMergeHours: parseFloat(slowestMergeHours.toFixed(1)),
         speedBuckets
       },
+      reviewLatency,
+      team,
       prHealth:
         open.length === 0
           ? "Excellent"
