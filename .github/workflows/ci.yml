@@ -40,6 +40,9 @@ jobs:
         run: |
           find src -name "*.js" | xargs -I{} node --check {}
 
+      - name: 🧪 Run automated tests
+        run: npm test
+
       - name: 🔒 Audit dependencies (high severity)
         run: npm audit --audit-level=high
         continue-on-error: true  # Warn but don't fail CI on audit issues
