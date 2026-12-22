@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const RepoSnapshot = require("../models/RepoSnapshot");
-const calculateHealthScore = require("../utils/healthScore");
+const { calculateHealthScore } = require("../utils/healthScore");
 
 // In-memory fallback when MongoDB is disconnected
 const memorySnapshots = new Map();
