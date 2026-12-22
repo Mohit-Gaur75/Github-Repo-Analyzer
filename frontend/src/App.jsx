@@ -1,33 +1,35 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import CommandPalette from "./components/CommandPalette";
-import Home from "./pages/Home";
-import Dashboard from "./pages/Dashboard";
-import Languages from "./pages/Languages";
-import Commits from "./pages/Commits";
-import Contributors from "./pages/Contributors";
-import Issues from "./pages/Issues";
-import PullRequests from "./pages/PullRequests";
-import Quality from "./pages/Quality";
-import CIHealth from "./pages/CIHealth";
-import Complexity from "./pages/Complexity";
-import Security from "./pages/Security";
-import SBOM from "./pages/SBOM";
-import AIInsights from "./pages/AIInsights";
-import Activity from "./pages/Activity";
-import Trends from "./pages/Trends";
-import TechStack from "./pages/TechStack";
-import Releases from "./pages/Releases";
-import Report from "./pages/Report";
-import Compare from "./pages/Compare";
-import DeveloperProfile from "./pages/DeveloperProfile";
-import OrgDashboard from "./pages/OrgDashboard";
-import Watchlist from "./pages/Watchlist";
-import Discovery from "./pages/Discovery";
-import ApiDocs from "./pages/ApiDocs";
-import Alerts from "./pages/Alerts";
-import NotFound from "./pages/NotFound";
+import LoadingSpinner from "./components/LoadingSpinner";
+
+const Home = lazy(() => import("./pages/Home"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Languages = lazy(() => import("./pages/Languages"));
+const Commits = lazy(() => import("./pages/Commits"));
+const Contributors = lazy(() => import("./pages/Contributors"));
+const Issues = lazy(() => import("./pages/Issues"));
+const PullRequests = lazy(() => import("./pages/PullRequests"));
+const Quality = lazy(() => import("./pages/Quality"));
+const CIHealth = lazy(() => import("./pages/CIHealth"));
+const Complexity = lazy(() => import("./pages/Complexity"));
+const Security = lazy(() => import("./pages/Security"));
+const SBOM = lazy(() => import("./pages/SBOM"));
+const AIInsights = lazy(() => import("./pages/AIInsights"));
+const Activity = lazy(() => import("./pages/Activity"));
+const Trends = lazy(() => import("./pages/Trends"));
+const TechStack = lazy(() => import("./pages/TechStack"));
+const Releases = lazy(() => import("./pages/Releases"));
+const Report = lazy(() => import("./pages/Report"));
+const Compare = lazy(() => import("./pages/Compare"));
+const DeveloperProfile = lazy(() => import("./pages/DeveloperProfile"));
+const OrgDashboard = lazy(() => import("./pages/OrgDashboard"));
+const Watchlist = lazy(() => import("./pages/Watchlist"));
+const Discovery = lazy(() => import("./pages/Discovery"));
+const ApiDocs = lazy(() => import("./pages/ApiDocs"));
+const Alerts = lazy(() => import("./pages/Alerts"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -49,7 +51,8 @@ function App() {
       <Navbar onOpenPalette={() => setPaletteOpen(true)} />
       <CommandPalette isOpen={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <main className="main-content">
-        <Routes>
+        <Suspense fallback={<LoadingSpinner message="Loading page..." />}>
+          <Routes>
           <Route path="/" element={<Home />} />
           <Route
             path="/dashboard/:owner/:repo"
@@ -173,6 +176,7 @@ function App() {
           />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </main>
     </div>
   );
