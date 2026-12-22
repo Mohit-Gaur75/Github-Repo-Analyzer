@@ -6,6 +6,7 @@ const {
 const { generateSummary, generateInsights } = require("../services/ai.service");
 const Repo = require("../models/Repo");
 const Analysis = require("../models/Analysis");
+const { recordSnapshot } = require("../services/snapshot.service");
 
 exports.getRepoDetails = async (req, res) => {
   try {
@@ -52,6 +53,8 @@ exports.getRepoDetails = async (req, res) => {
       repoDoc,
       { upsert: true, new: true }
     );
+
+    recordSnapshot(repoData).catch(() => {});
 
     res.json({
       success: true,
