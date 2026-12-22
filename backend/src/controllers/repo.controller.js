@@ -6,7 +6,8 @@ const {
 const { generateSummary, generateInsights } = require("../services/ai.service");
 const Repo = require("../models/Repo");
 const Analysis = require("../models/Analysis");
-const { recordSnapshot } = require("../services/snapshot.service");
+const { recordSnapshot, getRepoHistory: fetchRepoHistory } = require("../services/snapshot.service");
+const { clearCacheForRepo } = require("../middlewares/cache.middleware");
 
 exports.getRepoDetails = async (req, res) => {
   try {
@@ -220,6 +221,50 @@ exports.getRecentRepos = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to fetch recent repositories"
+    });
+  }
+};
+
+exports.getRepoHistory = async (req, res) => {
+  try {
+    const { owner, repo } = req.params;
+    const limit = Math.min(90, Math.max(1, Number(req.query.limit) || 30));
+    const history = await fetchRepoHistory(owner, repo, limit);
+
+    res.json({
+      success: true,
+      data: history
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: "Failed to fetch repository snapshot history",
+      message: error.message
+    });
+  }
+};
+
+exports.captureRepoSnapshot = async (req, res) => {
+  try {
+    const { owner, repo } = req.params;
+    const repoData = await fetchRepoDetails(owner, repo);
+    const snapshot = await recordSnapshot(repoData, { force: true });
+    await clearCacheForRepo(owner, repo);
+    const history = await fetchRepoHistory(owner, repo, 30);
+
+    res.status(201).json({
+      success: true,
+      message: `Snapshot captured for ${repoData.full_name}`,
+      data: {
+        snapshot,
+        history
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: "Failed to capture repository snapshot",
+      message: error.message
     });
   }
 };
